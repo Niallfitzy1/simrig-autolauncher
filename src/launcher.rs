@@ -2,9 +2,6 @@
 
 use std::mem::size_of;
 
-const SIMPRO_PATH: &str = r"C:\Program Files (x86)\simpro\bin\simpro.exe";
-const SIMPRO_PROCESS_NAME: &str = "simpro.exe";
-
 /// Returns `true` if a process with the given executable name is currently running.
 ///
 /// The comparison is case-insensitive. Returns `false` on any OS error rather than
@@ -71,45 +68,57 @@ pub fn is_running(process_name: &str) -> bool {
     }
 }
 
-/// Launches SimPro from its default installation path.
+/// Launches an application if it is not already running.
 ///
-/// Checks whether SimPro is already running before attempting a launch. If the
-/// executable cannot be found or the OS refuses to start it, a desktop notification
-/// is shown to the user.
+/// Checks whether the process is already running before attempting a launch. Shows a
+/// desktop notification at each stage: already running, launching, not found, or failed.
+///
+/// # Arguments
+///
+/// * `display_name` — Human-readable application name used in log and notification messages
+///   (e.g. `"SimPro"`).
+/// * `exe_path` — Full path to the executable (e.g. `r"C:\Program Files\App\app.exe"`).
+/// * `process_name` — Executable filename used to check for a running instance
+///   (e.g. `"app.exe"`).
 ///
 /// # Examples
 ///
 /// ```no_run
-/// autolauncher::launcher::launch_simpro();
+/// autolauncher::launcher::launch_app("SimPro", r"C:\Program Files (x86)\simpro\bin\simpro.exe", "simpro.exe");
 /// ```
-pub fn launch_simpro() {
-    if is_running(SIMPRO_PROCESS_NAME) {
-        log::info!("[launcher] SimPro is already running — skipping launch");
+pub fn launch_app(display_name: &str, exe_path: &str, process_name: &str) {
+    if is_running(process_name) {
+        log::info!("[launcher] {display_name} is already running — skipping launch");
         crate::notification::send_notification(
-            "SimPro already running",
-            "SimPro is already running.",
+            &format!("{display_name} already running"),
+            &format!("{display_name} is already running."),
         );
         return;
     }
 
-    if !std::path::Path::new(SIMPRO_PATH).exists() {
-        log::error!("[launcher] SimPro not found at {SIMPRO_PATH}");
+    if !std::path::Path::new(exe_path).exists() {
+        log::error!("[launcher] {display_name} not found at {exe_path}");
         crate::notification::send_notification(
-            "SimPro not found",
-            "SimPro could not be found at the configured path. Please check your installation.",
+            &format!("{display_name} not found"),
+            &format!(
+                "{display_name} could not be found at the configured path. Please check your installation."
+            ),
         );
         return;
     }
 
-    log::info!("[launcher] launching SimPro from {SIMPRO_PATH}");
-    crate::notification::send_notification("Launching SimPro", "SimPro is starting…");
-    if let Err(e) = std::process::Command::new(SIMPRO_PATH).spawn() {
-        log::error!("[launcher] failed to launch SimPro: {e}");
+    log::info!("[launcher] launching {display_name} from {exe_path}");
+    crate::notification::send_notification(
+        &format!("Launching {display_name}"),
+        &format!("{display_name} is starting\u{2026}"),
+    );
+    if let Err(e) = std::process::Command::new(exe_path).spawn() {
+        log::error!("[launcher] failed to launch {display_name}: {e}");
         crate::notification::send_notification(
-            "SimPro failed to launch",
-            &format!("Could not start SimPro: {e}"),
+            &format!("{display_name} failed to launch"),
+            &format!("Could not start {display_name}: {e}"),
         );
     } else {
-        log::info!("[launcher] SimPro launched successfully");
+        log::info!("[launcher] {display_name} launched successfully");
     }
 }

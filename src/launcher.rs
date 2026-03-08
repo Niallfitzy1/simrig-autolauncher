@@ -80,13 +80,20 @@ pub fn is_running(process_name: &str) -> bool {
 /// * `exe_path` — Full path to the executable (e.g. `r"C:\Program Files\App\app.exe"`).
 /// * `process_name` — Executable filename used to check for a running instance
 ///   (e.g. `"app.exe"`).
+/// * `args` — Command-line arguments passed to the spawned process. Pass `&[]` for
+///   applications that require no arguments (e.g. SimPro, SimHub). Pass
+///   `&["-applaunch", "250820"]` to launch SteamVR via Steam.
 ///
 /// # Examples
 ///
 /// ```no_run
-/// autolauncher::launcher::launch_app("SimPro", r"C:\Program Files (x86)\simpro\bin\simpro.exe", "simpro.exe");
+/// // Launch a direct executable with no arguments:
+/// autolauncher::launcher::launch_app("SimPro", r"C:\Program Files (x86)\simpro\bin\simpro.exe", "simpro.exe", &[]);
+///
+/// // Launch via Steam with arguments:
+/// autolauncher::launcher::launch_app("SteamVR", r"C:\Program Files (x86)\Steam\steam.exe", "vrserver.exe", &["-applaunch", "250820"]);
 /// ```
-pub fn launch_app(display_name: &str, exe_path: &str, process_name: &str) {
+pub fn launch_app(display_name: &str, exe_path: &str, process_name: &str, args: &[&str]) {
     if is_running(process_name) {
         log::info!("[launcher] {display_name} is already running — skipping launch");
         crate::notification::send_notification(
@@ -112,7 +119,7 @@ pub fn launch_app(display_name: &str, exe_path: &str, process_name: &str) {
         &format!("Launching {display_name}"),
         &format!("{display_name} is starting\u{2026}"),
     );
-    if let Err(e) = std::process::Command::new(exe_path).spawn() {
+    if let Err(e) = std::process::Command::new(exe_path).args(args).spawn() {
         log::error!("[launcher] failed to launch {display_name}: {e}");
         crate::notification::send_notification(
             &format!("{display_name} failed to launch"),

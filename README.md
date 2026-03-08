@@ -7,9 +7,7 @@ A simple windows application that launches the associated driver software when t
 ## What devices does it support?
 
 - Simagic Alpha Ultimate
-- Simagic P1000
-- Simagic GT Neo
-- Simagic Neo X
+- Simhub Arduino Control Mapper
 - PSVR2
 
 ## What software does it support?

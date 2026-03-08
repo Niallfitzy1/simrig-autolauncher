@@ -3,10 +3,11 @@
     "allow": [
       "WebFetch(domain:crates.io)",
       "WebFetch(domain:docs.rs)",
-      "Bash(pwsh -Command * speckit *)",
+      "Bash(pwsh -Command \"./.specify/scripts*)",
       "Bash(cargo build:*)",
       "Bash(cargo clippy:*)",
-      "Bash(cargo doc:*)"
+      "Bash(cargo doc:*)",
+      "Bash(pwsh:*)"
     ]
   }
 }

@@ -1,19 +1,23 @@
 //! Desktop notification support for SimRig Auto Launcher.
 
-/// Sends a "Hello" desktop toast notification.
+/// Sends a desktop toast notification with the given summary and body.
 ///
-/// Displays a notification with the title "Hello" and a brief message body. On
-/// Windows this appears in the system notification centre. Errors are silently
+/// On Windows this appears in the system notification centre. Errors are silently
 /// discarded — a failure to notify does not affect application stability.
+///
+/// # Arguments
+///
+/// * `summary` — The notification title (bold text).
+/// * `body` — The notification body text.
 ///
 /// # Examples
 ///
 /// ```no_run
-/// autolauncher::notification::send_hello();
+/// autolauncher::notification::send_notification("Hello", "World");
 /// ```
-pub fn send_hello() {
+pub fn send_notification(summary: &str, body: &str) {
     let _ = notify_rust::Notification::new()
-        .summary("Hello")
-        .body("Hello from SimRig Auto Launcher!")
+        .summary(summary)
+        .body(body)
         .show();
 }

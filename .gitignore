@@ -1,0 +1,6 @@
+/target
+*.rs.bk
+*.log
+.env*
+.idea
+.specify/scripts

@@ -1,0 +1,11 @@
+[package]
+name = "AutoLauncher"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+tray-icon = "0.21"
+notify-rust = "4"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging"] }

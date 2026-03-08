@@ -35,6 +35,16 @@ use nusb::{DeviceId, MaybeFuture};
 /// let rx = autolauncher::usb::start_watcher(0x0483, 0x0522, "simagic");
 /// // Poll rx.try_recv() in the main event loop.
 /// ```
+/// Returns `true` if a USB device with the given vendor and product ID is currently connected.
+///
+/// Returns `false` on any OS error rather than panicking.
+pub fn is_connected(vid: u16, pid: u16) -> bool {
+    match nusb::list_devices().wait() {
+        Ok(mut devices) => devices.any(|d| d.vendor_id() == vid && d.product_id() == pid),
+        Err(_) => false,
+    }
+}
+
 pub fn start_watcher(vid: u16, pid: u16, label: &'static str) -> Receiver<()> {
     let (tx, rx) = mpsc::channel();
 

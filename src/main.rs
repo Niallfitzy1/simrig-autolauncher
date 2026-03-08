@@ -1,38 +1,93 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod launchable;
 mod launcher;
 mod notification;
 mod tray;
 mod usb;
 
-// Simagic Alpha Base (wheel base) — launches SimPro
-const SIMAGIC_VID: u16 = 0x0483;
-const SIMAGIC_PID: u16 = 0x0522;
-const SIMPRO_PATH: &str = r"C:\Program Files (x86)\simpro\bin\simpro.exe";
-const SIMPRO_PROCESS_NAME: &str = "simpro.exe";
+use launchable::Launchable;
 
-// SimHub Controller Remapper Bridge (arduino control mapper) — launches SimHub
-const SIMHUB_CONTROLLER_VID: u16 = 0x8888;
-const SIMHUB_CONTROLLER_PID: u16 = 0x9778;
-const SIMHUB_PATH: &str = r"C:\Program Files (x86)\SimHub\SimHubWPF.exe";
-const SIMHUB_PROCESS_NAME: &str = "SimHubWPF.exe";
+const LAUNCHABLES: &[Launchable] = &[
+    Launchable {
+        display_name: "SimPro",
+        exe_path: r"C:\Program Files (x86)\simpro\bin\simpro.exe",
+        process_name: "simpro.exe",
+        args: &[],
+        usb_vid: Some(0x0483),
+        usb_pid: Some(0x0522),
+    },
+    Launchable {
+        display_name: "SimHub",
+        exe_path: r"C:\Program Files (x86)\SimHub\SimHubWPF.exe",
+        process_name: "SimHubWPF.exe",
+        args: &[],
+        usb_vid: Some(0x8888),
+        usb_pid: Some(0x9778),
+    },
+    Launchable {
+        display_name: "SteamVR",
+        exe_path: r"C:\Program Files (x86)\Steam\steam.exe",
+        process_name: "vrserver.exe",
+        args: &["-applaunch", "250820"],
+        usb_vid: Some(0x054C),
+        usb_pid: Some(0x0CDE),
+    },
+];
 
-// PSVR2 PC adapter — launches SteamVR
-const PSVR2_VID: u16 = 0x054C;
-const PSVR2_PID: u16 = 0x0CDE;
-const STEAM_PATH: &str = r"C:\Program Files (x86)\Steam\steam.exe";
-const STEAMVR_PROCESS_NAME: &str = "vrserver.exe";
-const STEAMVR_ARGS: &[&str] = &["-applaunch", "250820"];
+fn ensure_single_instance() -> windows_sys::Win32::Foundation::HANDLE {
+    use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
+    use windows_sys::Win32::System::Threading::CreateMutexW;
+    let name: Vec<u16> = "Global\\SimRigAutoLauncherMutex\0".encode_utf16().collect();
+    unsafe {
+        let handle = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            log::warn!("[main] another instance is already running — exiting");
+            std::process::exit(0);
+        }
+        handle
+    }
+}
 
 fn main() {
+    let _mutex = ensure_single_instance();
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
     log::info!("SimRig Auto Launcher starting");
 
-    let (_tray_icon, launch_simpro_id, launch_simhub_id, launch_steamvr_id, exit_id) =
-        tray::build();
-    let simagic_rx = usb::start_watcher(SIMAGIC_VID, SIMAGIC_PID, "simagic");
-    let simhub_rx = usb::start_watcher(SIMHUB_CONTROLLER_VID, SIMHUB_CONTROLLER_PID, "simhub");
-    let psvr2_rx = usb::start_watcher(PSVR2_VID, PSVR2_PID, "psvr2");
+    let names: Vec<&str> = LAUNCHABLES.iter().map(|l| l.display_name).collect();
+    let (_tray_icon, item_ids, stop_id, exit_id) = tray::build(&names);
+
+    let usb_receivers: Vec<Option<std::sync::mpsc::Receiver<()>>> = LAUNCHABLES
+        .iter()
+        .map(|l| {
+            l.usb_vid
+                .zip(l.usb_pid)
+                .map(|(vid, pid)| usb::start_watcher(vid, pid, l.display_name))
+        })
+        .collect();
+
+    let mut launched: Vec<std::process::Child> = Vec::new();
+    log::info!(
+        "[main] running startup launch check for {} launchable(s)",
+        LAUNCHABLES.len()
+    );
+    let mut started_names: Vec<&str> = Vec::new();
+    for l in LAUNCHABLES {
+        let device_present = match (l.usb_vid, l.usb_pid) {
+            (Some(vid), Some(pid)) => usb::is_connected(vid, pid),
+            _ => false,
+        };
+        if device_present
+            && let launcher::LaunchOutcome::Launched(child) =
+                launcher::launch_app(l.display_name, l.exe_path, l.process_name, l.args)
+        {
+            launched.push(child);
+            started_names.push(l.display_name);
+        }
+    }
+    if !started_names.is_empty() {
+        notification::send_notification("SimRig starting", &started_names.join(", "));
+    }
 
     // tray-icon requires the Win32 message pump to run on the main thread so
     // that right-click menus and other shell interactions are dispatched correctly.
@@ -52,27 +107,65 @@ fn main() {
         }
 
         if let Ok(event) = tray_icon::menu::MenuEvent::receiver().try_recv() {
-            if event.id == launch_simpro_id {
-                launcher::launch_app("SimPro", SIMPRO_PATH, SIMPRO_PROCESS_NAME, &[]);
-            } else if event.id == launch_simhub_id {
-                launcher::launch_app("SimHub", SIMHUB_PATH, SIMHUB_PROCESS_NAME, &[]);
-            } else if event.id == launch_steamvr_id {
-                launcher::launch_app("SteamVR", STEAM_PATH, STEAMVR_PROCESS_NAME, STEAMVR_ARGS);
+            if let Some(i) = item_ids.iter().position(|id| *id == event.id) {
+                let l = &LAUNCHABLES[i];
+                match launcher::launch_app(l.display_name, l.exe_path, l.process_name, l.args) {
+                    launcher::LaunchOutcome::Launched(child) => {
+                        notification::send_notification(
+                            &format!("Launching {}", l.display_name),
+                            &format!("{} is starting\u{2026}", l.display_name),
+                        );
+                        launched.push(child);
+                    }
+                    launcher::LaunchOutcome::AlreadyRunning => {
+                        notification::send_notification(
+                            &format!("{} already running", l.display_name),
+                            &format!("{} is already running.", l.display_name),
+                        );
+                    }
+                    launcher::LaunchOutcome::Error => {}
+                }
+            } else if event.id == stop_id {
+                if launched.is_empty() {
+                    notification::send_notification(
+                        "Nothing to stop",
+                        "No apps were launched by AutoLauncher.",
+                    );
+                } else {
+                    let count = launched.len();
+                    for child in &mut launched {
+                        let _ = child.kill();
+                    }
+                    launched.clear();
+                    notification::send_notification(
+                        "Stopped all apps",
+                        &format!("Terminated {count} app(s) launched by AutoLauncher."),
+                    );
+                }
             } else if event.id == exit_id {
+                for child in &mut launched {
+                    let _ = child.kill();
+                }
                 break;
             }
         }
 
-        if simagic_rx.try_recv().is_ok() {
-            launcher::launch_app("SimPro", SIMPRO_PATH, SIMPRO_PROCESS_NAME, &[]);
+        let mut usb_started: Vec<&str> = Vec::new();
+        for (i, maybe_rx) in usb_receivers.iter().enumerate() {
+            if let Some(rx) = maybe_rx
+                && rx.try_recv().is_ok()
+            {
+                let l = &LAUNCHABLES[i];
+                if let launcher::LaunchOutcome::Launched(child) =
+                    launcher::launch_app(l.display_name, l.exe_path, l.process_name, l.args)
+                {
+                    launched.push(child);
+                    usb_started.push(l.display_name);
+                }
+            }
         }
-
-        if simhub_rx.try_recv().is_ok() {
-            launcher::launch_app("SimHub", SIMHUB_PATH, SIMHUB_PROCESS_NAME, &[]);
-        }
-
-        if psvr2_rx.try_recv().is_ok() {
-            launcher::launch_app("SteamVR", STEAM_PATH, STEAMVR_PROCESS_NAME, STEAMVR_ARGS);
+        if !usb_started.is_empty() {
+            notification::send_notification("SimRig starting", &usb_started.join(", "));
         }
 
         std::thread::sleep(std::time::Duration::from_millis(16));

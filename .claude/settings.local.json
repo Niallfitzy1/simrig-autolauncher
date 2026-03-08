@@ -9,7 +9,8 @@
       "Bash(cargo doc:*)",
       "Bash(pwsh:*)",
       "Bash(git fetch:*)",
-      "Bash(powershell.exe:*)"
+      "Bash(powershell.exe:*)",
+      "Bash(grep:*)"
     ]
   }
 }

@@ -68,39 +68,50 @@ pub fn is_running(process_name: &str) -> bool {
     }
 }
 
-/// Launches an application if it is not already running.
+/// Outcome of a [`launch_app`] call.
+pub enum LaunchOutcome {
+    /// The process was spawned successfully. The caller owns the child handle.
+    Launched(std::process::Child),
+    /// The process was already running; no action was taken.
+    AlreadyRunning,
+    /// The launch failed (executable not found or OS spawn error). An error
+    /// notification has already been shown; the caller need not act further.
+    Error,
+}
+
+/// Attempts to launch an application if it is not already running.
 ///
-/// Checks whether the process is already running before attempting a launch. Shows a
-/// desktop notification at each stage: already running, launching, not found, or failed.
+/// Performs no notifications — the caller is responsible for all user-facing
+/// feedback. Error cases (not found, failed to spawn) are the exception: they
+/// show a desktop notification and return [`LaunchOutcome::Error`] so the caller
+/// does not need to duplicate error handling.
 ///
 /// # Arguments
 ///
-/// * `display_name` — Human-readable application name used in log and notification messages
-///   (e.g. `"SimPro"`).
-/// * `exe_path` — Full path to the executable (e.g. `r"C:\Program Files\App\app.exe"`).
-/// * `process_name` — Executable filename used to check for a running instance
-///   (e.g. `"app.exe"`).
-/// * `args` — Command-line arguments passed to the spawned process. Pass `&[]` for
-///   applications that require no arguments (e.g. SimPro, SimHub). Pass
-///   `&["-applaunch", "250820"]` to launch SteamVR via Steam.
+/// * `display_name` — Human-readable name used in log and error notification messages.
+/// * `exe_path` — Full path to the executable.
+/// * `process_name` — Executable filename used to detect a running instance.
+/// * `args` — Command-line arguments passed to the spawned process. Use `&[]` for none.
 ///
 /// # Examples
 ///
 /// ```no_run
-/// // Launch a direct executable with no arguments:
-/// autolauncher::launcher::launch_app("SimPro", r"C:\Program Files (x86)\simpro\bin\simpro.exe", "simpro.exe", &[]);
-///
-/// // Launch via Steam with arguments:
-/// autolauncher::launcher::launch_app("SteamVR", r"C:\Program Files (x86)\Steam\steam.exe", "vrserver.exe", &["-applaunch", "250820"]);
+/// use autolauncher::launcher::{launch_app, LaunchOutcome};
+/// match launch_app("SimPro", r"C:\Program Files (x86)\simpro\bin\simpro.exe", "simpro.exe", &[]) {
+///     LaunchOutcome::Launched(child) => { /* notify, track child */ }
+///     LaunchOutcome::AlreadyRunning  => { /* optionally notify */ }
+///     LaunchOutcome::Error           => { /* error notification already shown */ }
+/// }
 /// ```
-pub fn launch_app(display_name: &str, exe_path: &str, process_name: &str, args: &[&str]) {
+pub fn launch_app(
+    display_name: &str,
+    exe_path: &str,
+    process_name: &str,
+    args: &[&str],
+) -> LaunchOutcome {
     if is_running(process_name) {
         log::info!("[launcher] {display_name} is already running — skipping launch");
-        crate::notification::send_notification(
-            &format!("{display_name} already running"),
-            &format!("{display_name} is already running."),
-        );
-        return;
+        return LaunchOutcome::AlreadyRunning;
     }
 
     if !std::path::Path::new(exe_path).exists() {
@@ -111,21 +122,22 @@ pub fn launch_app(display_name: &str, exe_path: &str, process_name: &str, args: 
                 "{display_name} could not be found at the configured path. Please check your installation."
             ),
         );
-        return;
+        return LaunchOutcome::Error;
     }
 
     log::info!("[launcher] launching {display_name} from {exe_path}");
-    crate::notification::send_notification(
-        &format!("Launching {display_name}"),
-        &format!("{display_name} is starting\u{2026}"),
-    );
-    if let Err(e) = std::process::Command::new(exe_path).args(args).spawn() {
-        log::error!("[launcher] failed to launch {display_name}: {e}");
-        crate::notification::send_notification(
-            &format!("{display_name} failed to launch"),
-            &format!("Could not start {display_name}: {e}"),
-        );
-    } else {
-        log::info!("[launcher] {display_name} launched successfully");
+    match std::process::Command::new(exe_path).args(args).spawn() {
+        Err(e) => {
+            log::error!("[launcher] failed to launch {display_name}: {e}");
+            crate::notification::send_notification(
+                &format!("{display_name} failed to launch"),
+                &format!("Could not start {display_name}: {e}"),
+            );
+            LaunchOutcome::Error
+        }
+        Ok(child) => {
+            log::info!("[launcher] {display_name} launched successfully");
+            LaunchOutcome::Launched(child)
+        }
     }
 }
